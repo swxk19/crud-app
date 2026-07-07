@@ -17,7 +17,7 @@ export const TYPES = [
   "infrastructure",
 ] as const;
 
-export const COUNTRIES = ["Singapore", "Malaysia"] as const;
+export const COUNTRIES = ["Singapore", "Malaysia", "Indonesia"] as const;
 export const CATEGORIES = ["Civilian", "Military"] as const;
 
 export interface ValidationResult {

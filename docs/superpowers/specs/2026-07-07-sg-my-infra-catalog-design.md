@@ -9,16 +9,13 @@ infrastructure in Singapore and Malaysia (civilian and military-class, at a
 general/public level). Educational portfolio project. Persistence via a
 server-side SQLite database (beyond browser localStorage).
 
-## Explicit scope guardrails (non-negotiable)
+## Scope
 
-This app is a public reference catalogue, NOT an intelligence/targeting product.
-
-- **No named private individuals** (no people, no personnel, no aliases).
-- **No precise coordinates** — location is city/region text only.
-- **No tradecraft metadata** — no confidence scores, no "needs_review" flags,
-  no source-reliability grading.
-- **No link-analysis / graph export** (no Cypher, no entity-relationship graph).
-- Only well-known, publicly documented facilities (e.g. Changi Airport).
+This app is a public reference catalogue of well-known, publicly documented
+facilities. As of the 2026-07-07 geometry-fetch feature it stores real map
+geometry (including precise area polygons) fetched from OpenStreetMap; the earlier
+"city/region text only / no precise coordinates" guardrail no longer applies. See
+`2026-07-07-fetch-osm-area-geometry-design.md`.
 
 ## Stack
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
@@ -146,108 +146,103 @@ function adjustBrightness(color: string, percent: number): string {
   ).toString(16).slice(1);
 }
 
+function popupFor(asset: Asset): string {
+  const critColor = getCriticalityColor(asset.criticality);
+  return `
+    <div style="font-size: 12px; min-width: 200px;">
+      <div style="margin-bottom: 8px;">
+        <strong style="display: block; font-size: 14px;">${asset.name}</strong>
+        <small style="color: #666;">${asset.type}</small>
+      </div>
+      <div style="border-top: 1px solid #e0e0e0; padding-top: 8px;">
+        <p style="margin: 4px 0;"><strong>Location:</strong> ${asset.location}</p>
+        <p style="margin: 4px 0;"><strong>Country:</strong> ${asset.country}</p>
+        <p style="margin: 4px 0;"><strong>Category:</strong> ${asset.category}</p>
+        <p style="margin: 4px 0;">
+          <strong>Criticality:</strong>
+          <span style="color: ${critColor}; font-weight: bold;">
+            ${"●".repeat(asset.criticality)}${"○".repeat(5 - asset.criticality)}
+          </span>
+        </p>
+      </div>
+    </div>
+  `;
+}
+
 export default function MapView({ assets }: { assets: Asset[] }) {
   const [map, setMap] = useState<L.Map | null>(null);
+  const overlayRef = useRef<L.FeatureGroup | null>(null);
 
   useEffect(() => {
     if (!map) return;
 
-    // Clear existing layers
-    map.eachLayer((layer) => {
-      if (layer instanceof L.Marker || layer instanceof L.Polyline || layer instanceof L.Polygon) {
-        map.removeLayer(layer);
-      }
-    });
+    if (!overlayRef.current) {
+      overlayRef.current = L.featureGroup().addTo(map);
+    }
+    const overlay = overlayRef.current;
+    overlay.clearLayers();
 
-    // Add markers and shapes for each asset
-    const bounds = L.latLngBounds([]);
-    let hasBounds = false;
-    const color = (type: string) => getMarkerColor(type);
+    const addLabelPin = (asset: Asset, lat: number, lon: number) => {
+      const el = createMarkerElement(asset);
+      const icon = L.divIcon({
+        html: el.outerHTML,
+        iconSize: [35, 50],
+        iconAnchor: [17, 50],
+        popupAnchor: [0, -50],
+        className: "custom-div-icon",
+      });
+      L.marker([lat, lon], { icon })
+        .bindPopup(popupFor(asset), { maxWidth: 300 })
+        .addTo(overlay);
+    };
 
     for (const asset of assets) {
       if (!asset.geojson) continue;
+      let geo: { type?: string; coordinates?: unknown };
       try {
-        const geo = JSON.parse(asset.geojson);
-        const critColor = getCriticalityColor(asset.criticality);
-        const popupText = `
-          <div style="font-size: 12px; min-width: 200px;">
-            <div style="margin-bottom: 8px;">
-              <strong style="display: block; font-size: 14px;">${asset.name}</strong>
-              <small style="color: #666;">${asset.type}</small>
-            </div>
-            <div style="border-top: 1px solid #e0e0e0; padding-top: 8px;">
-              <p style="margin: 4px 0;"><strong>Location:</strong> ${asset.location}</p>
-              <p style="margin: 4px 0;"><strong>Country:</strong> ${asset.country}</p>
-              <p style="margin: 4px 0;"><strong>Category:</strong> ${asset.category}</p>
-              <p style="margin: 4px 0;">
-                <strong>Criticality:</strong>
-                <span style="color: ${critColor}; font-weight: bold;">
-                  ${"●".repeat(asset.criticality)}${"○".repeat(5 - asset.criticality)}
-                </span>
-              </p>
-            </div>
-          </div>
-        `;
+        geo = JSON.parse(asset.geojson);
+      } catch {
+        continue;
+      }
 
-        if (geo.type === "Point") {
-          const [lon, lat] = geo.coordinates;
-          bounds.extend([lat, lon]);
-          hasBounds = true;
+      // L.geoJSON / L.marker THROW on an unsupported geometry.type or
+      // non-numeric coordinates. geojson is only validated as parseable JSON
+      // (no schema check), so a hand-pasted bad value must not abort the whole
+      // render loop — skip the offending asset and keep going.
+      try {
+        if (geo.type === "Point" && Array.isArray(geo.coordinates)) {
+          const [lon, lat] = geo.coordinates as [number, number];
+          addLabelPin(asset, lat, lon);
+        } else if (geo.type) {
+          const isLine = geo.type.includes("Line");
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const gjLayer = L.geoJSON(geo as any, {
+            style: {
+              color: getMarkerColor(asset.type),
+              weight: isLine ? 3 : 2,
+              opacity: 0.8,
+              fillColor: getMarkerColor(asset.type),
+              fillOpacity: 0.3,
+            },
+          });
+          gjLayer.bindPopup(popupFor(asset), { maxWidth: 300 });
+          gjLayer.bindTooltip(asset.name, { sticky: true });
+          gjLayer.addTo(overlay);
 
-          const markerElement = createMarkerElement(asset);
-          const customIcon = L.divIcon({
-            html: markerElement.outerHTML,
-            iconSize: [35, 50],
-            iconAnchor: [17, 50],
-            popupAnchor: [0, -50],
-            className: "custom-div-icon",
-          });
-
-          const marker = L.marker([lat, lon], { icon: customIcon });
-          marker.bindPopup(popupText, { maxWidth: 300 });
-          marker.addTo(map);
-        } else if (geo.type === "Polygon") {
-          const rings = geo.coordinates.map((ring: [number, number][]) =>
-            ring.map(([lon, lat]) => [lat, lon] as [number, number])
-          );
-          const polygon = L.polygon(rings, {
-            color: color(asset.type),
-            weight: 2,
-            opacity: 0.7,
-            fillOpacity: 0.3,
-            fillColor: color(asset.type),
-          });
-          polygon.bindPopup(popupText, { maxWidth: 300 });
-          polygon.addTo(map);
-
-          // Add bounds from polygon
-          rings[0].forEach(([lat, lon]) => {
-            bounds.extend([lat, lon]);
-            hasBounds = true;
-          });
-        } else if (geo.type === "LineString") {
-          const coords = geo.coordinates.map(([lon, lat]: [number, number]) => [lat, lon] as [number, number]);
-          const polyline = L.polyline(coords, {
-            color: color(asset.type),
-            weight: 3,
-            opacity: 0.8,
-          });
-          polyline.bindPopup(popupText, { maxWidth: 300 });
-          polyline.addTo(map);
-
-          // Add bounds from polyline
-          coords.forEach(([lat, lon]) => {
-            bounds.extend([lat, lon]);
-            hasBounds = true;
-          });
+          const b = gjLayer.getBounds();
+          if (b.isValid()) {
+            const c = b.getCenter();
+            addLabelPin(asset, c.lat, c.lng);
+          }
         }
       } catch {
-        // skip invalid geojson
+        continue;
       }
     }
 
-    if (hasBounds) {
-      map.fitBounds(bounds, { padding: [80, 80] });
+    const bounds = overlay.getBounds();
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [80, 80], maxZoom: 15 });
     }
   }, [map, assets]);
 

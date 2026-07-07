@@ -5,17 +5,14 @@ infrastructure in Singapore, Malaysia, and Indonesia. Educational portfolio
 project. (The project name predates the Indonesia entries, which now appear in
 the seed data and country filter.)
 
-## What it is (and isn't)
+## What it is
 
-This is a public reference catalogue of well-known facilities (airports,
-seaports, power, water, telecom, rail, publicly-acknowledged bases) at a
-**general city/region level**.
+A public reference catalogue of well-known facilities (airports, seaports, power,
+water, telecom, rail, publicly-acknowledged bases) across Singapore, Malaysia, and
+Indonesia. Each asset can carry a GeoJSON geometry — a point or an area polygon —
+which can be fetched on demand from OpenStreetMap and rendered on the overview map.
 
-It intentionally does **not** contain: named individuals,
-source-reliability/confidence grading, or any link-analysis / graph export. It
-is not an intelligence or targeting tool. Assets may carry an optional GeoJSON
-geometry — approximate point/line/area centroids used only to render the
-overview map.
+Geometry sourced from OpenStreetMap is © OpenStreetMap contributors, ODbL 1.0.
 
 ## Stack
 
@@ -40,8 +37,8 @@ first run. It survives restarts; delete it to reseed from scratch.
 - Create / read / update / delete assets
 - Filter by country, type, class; full-text search; sort
 - Criticality rating (1–5)
-- Optional GeoJSON geometry per asset (Point / LineString / Polygon), rendered
-  on a toggleable Leaflet map
+- GeoJSON geometry per asset (Point / LineString / Polygon / MultiPolygon),
+  fetchable from OpenStreetMap and rendered on a toggleable Leaflet map
 - Simplified JSON export at `/api/export`
 
 ## API

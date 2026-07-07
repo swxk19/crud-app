@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 
@@ -23,6 +23,14 @@ interface Asset {
   geojson: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface GeoCandidate {
+  display_name: string;
+  osm_type: string;
+  category: string;
+  type: string;
+  geojson: unknown;
 }
 
 type FormState = Omit<Asset, "id" | "created_at" | "updated_at">;
@@ -58,6 +66,12 @@ export default function Catalog() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+
+  // geometry fetch
+  const [geoCandidates, setGeoCandidates] = useState<GeoCandidate[]>([]);
+  const [fetchingGeo, setFetchingGeo] = useState(false);
+  const [geoStatus, setGeoStatus] = useState<string | null>(null);
+  const fetchGenRef = useRef(0);
 
   // map
   const [showMap, setShowMap] = useState(false);
@@ -95,6 +109,10 @@ export default function Catalog() {
     setEditingId(null);
     setForm(EMPTY_FORM);
     setFormErrors([]);
+    setGeoCandidates([]);
+    setGeoStatus(null);
+    fetchGenRef.current++;
+    setFetchingGeo(false);
     setModalOpen(true);
   }
 
@@ -113,11 +131,19 @@ export default function Catalog() {
       geojson: a.geojson,
     });
     setFormErrors([]);
+    setGeoCandidates([]);
+    setGeoStatus(null);
+    fetchGenRef.current++;
+    setFetchingGeo(false);
     setModalOpen(true);
   }
 
   function closeModal() {
     if (saving) return;
+    setGeoCandidates([]);
+    setGeoStatus(null);
+    fetchGenRef.current++;
+    setFetchingGeo(false);
     setModalOpen(false);
   }
 
@@ -162,14 +188,67 @@ export default function Catalog() {
     setSort("name");
   }
 
+  function pointCentroid(raw: string | null): { lon: number; lat: number } | null {
+    if (!raw) return null;
+    try {
+      const g = JSON.parse(raw);
+      if (g.type === "Point" && Array.isArray(g.coordinates)) {
+        return { lon: Number(g.coordinates[0]), lat: Number(g.coordinates[1]) };
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
+  async function fetchGeometry() {
+    if (!form.name.trim()) return;
+    const gen = ++fetchGenRef.current;
+    setFetchingGeo(true);
+    setGeoStatus(null);
+    setGeoCandidates([]);
+    try {
+      const sp = new URLSearchParams();
+      sp.set("name", form.name);
+      sp.set("country", form.country);
+      const c = pointCentroid(form.geojson);
+      if (c) {
+        sp.set("lon", String(c.lon));
+        sp.set("lat", String(c.lat));
+      }
+      const res = await fetch(`/api/geocode?${sp.toString()}`);
+      const data = await res.json();
+      if (fetchGenRef.current !== gen) return; // modal changed since this fetch started
+      if (!res.ok) {
+        setGeoStatus(data.error ?? "geometry fetch failed");
+        return;
+      }
+      if (!data.candidates || data.candidates.length === 0) {
+        setGeoStatus("No OpenStreetMap match found.");
+        return;
+      }
+      setGeoCandidates(data.candidates);
+    } catch {
+      if (fetchGenRef.current === gen) setGeoStatus("network error while fetching geometry");
+    } finally {
+      if (fetchGenRef.current === gen) setFetchingGeo(false);
+    }
+  }
+
+  function chooseGeoCandidate(c: GeoCandidate) {
+    setForm((f) => ({ ...f, geojson: JSON.stringify(c.geojson) }));
+    setGeoCandidates([]);
+    setGeoStatus(`Using: ${c.display_name}`);
+  }
+
   return (
     <main className="wrap">
       <header className="topbar">
         <div>
           <h1>SG / MY Infrastructure Catalog</h1>
           <p className="sub">
-            Public reference of well-known Singapore &amp; Malaysia infrastructure. General
-            (city/region) locations only.
+            Public reference of Singapore, Malaysia &amp; Indonesia infrastructure,
+            with map geometry sourced from OpenStreetMap.
           </p>
         </div>
         <div className="actions">
@@ -327,7 +406,7 @@ export default function Catalog() {
 
               <div className="row">
                 <label className="grow">
-                  Location (city / region)
+                  Location
                   <input
                     value={form.location}
                     onChange={(e) => setForm({ ...form, location: e.target.value })}
@@ -347,14 +426,46 @@ export default function Catalog() {
               </div>
 
               <label>
-                GeoJSON (Point, Polygon, etc.)
+                Area geometry (GeoJSON)
                 <textarea
                   rows={4}
                   value={form.geojson ?? ""}
                   onChange={(e) => setForm({ ...form, geojson: e.target.value || null })}
-                  placeholder={'{"type":"Point","coordinates":[lon,lat]} or {"type":"Polygon","coordinates":[[[...]]]}'}
+                  placeholder={'{"type":"Point","coordinates":[lon,lat]} — or fetch from OpenStreetMap below'}
                 />
               </label>
+
+              <div className="geo-fetch">
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={fetchGeometry}
+                  disabled={fetchingGeo || !form.name.trim()}
+                >
+                  {fetchingGeo ? "Fetching…" : "Fetch geometry from OpenStreetMap"}
+                </button>
+                {geoStatus && <span className="geo-status">{geoStatus}</span>}
+              </div>
+              <p className="geo-attr">Geometry © OpenStreetMap contributors (ODbL)</p>
+
+              {geoCandidates.length > 0 && (
+                <ul className="geo-candidates">
+                  {geoCandidates.map((c, i) => (
+                    <li key={`${c.osm_type}-${i}`}>
+                      <button
+                        type="button"
+                        className="geo-cand"
+                        onClick={() => chooseGeoCandidate(c)}
+                      >
+                        <span className="geo-cand-name">{c.display_name}</span>
+                        <span className="geo-cand-meta">
+                          {[c.osm_type, c.category, c.type].filter(Boolean).join(" · ")}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               <label>
                 Source URL

@@ -316,3 +316,41 @@ tbody tr:hover { background: var(--panel-2); }
   .row { flex-direction: column; gap: 0; }
   .mapwrap { height: 300px; }
 }
+
+/* geometry fetch */
+.geo-fetch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -4px 0 6px;
+  flex-wrap: wrap;
+}
+.geo-status { font-size: 0.8rem; color: var(--muted); }
+.geo-attr { font-size: 0.72rem; color: var(--muted); margin: 0 0 12px; }
+.geo-candidates {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.geo-candidates li { border-bottom: 1px solid var(--border); }
+.geo-candidates li:last-child { border-bottom: none; }
+.geo-cand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  padding: 8px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+.geo-cand:hover { background: var(--panel-2); }
+.geo-cand-name { font-size: 0.85rem; }
+.geo-cand-meta { font-size: 0.72rem; color: var(--muted); }
